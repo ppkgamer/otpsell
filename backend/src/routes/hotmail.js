@@ -25,7 +25,7 @@ router.get('/connect', authenticate, requireRole(['USER', 'ADMIN']), async (req,
     if (user.role !== 'ADMIN') {
       const limit = PLANS[user.plan].maxGmails;
       if (limit !== -1) {
-        const count = await prisma.gmailAccount.count({ where: { userId: req.userId } });
+        const count = await prisma.gmailAccount.count({ where: { userId: req.userId, provider: { not: 'alias' } } });
         if (count >= limit)
           return res.status(403).json({ error: `Plan ${user.plan} เพิ่มบัญชีได้สูงสุด ${limit} บัญชี` });
       }

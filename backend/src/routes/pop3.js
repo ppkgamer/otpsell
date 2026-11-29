@@ -45,7 +45,7 @@ router.post('/accounts', authenticate, requireRole(['USER', 'ADMIN']), async (re
 
     const user = await prisma.user.findUnique({ where: { id: req.userId } });
     const existing = await prisma.gmailAccount.findMany({
-      where: { userId: req.userId },
+      where: { userId: req.userId, provider: { not: 'alias' } },
       select: { email: true },
     });
     const existingEmails = new Set(existing.map((a) => a.email.toLowerCase()));

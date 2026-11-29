@@ -4,6 +4,7 @@ const { pollHotmailAccount } = require('../services/hotmail.service');
 const { pollPop3Account } = require('../services/pop3.service');
 const prisma = require('../lib/prisma');
 const { notifyNewOtps } = require('../lib/wsHub');
+const { buildAliasCopies } = require('../lib/aliasCopy');
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const LAST_POLLED_CHECKPOINT_MS = 15 * 60 * 1000;
@@ -19,9 +20,11 @@ async function getAccounts() {
   }
 
   const accounts = await prisma.gmailAccount.findMany({
-    where: { isActive: true, user: { isActive: true } },
+    // Alias accounts have no mailbox to poll; they only receive copies.
+    where: { isActive: true, provider: { not: 'alias' }, user: { isActive: true } },
     select: {
       id: true,
+      userId: true,
       email: true,
       provider: true,
       accessToken: true,
@@ -61,9 +64,10 @@ async function pollAccount(account) {
       || account.lastPolledAt.getTime() - account.lastCheckpointAt.getTime() >= LAST_POLLED_CHECKPOINT_MS;
 
     if (otps.length > 0) {
-      await prisma.otp.createMany({ data: otps, skipDuplicates: true });
+      const rows = [...otps, ...await buildAliasCopies(account.userId, otps)];
+      await prisma.otp.createMany({ data: rows, skipDuplicates: true });
       console.log(`[poll] ${account.email}: ${otps.length} item(s) found`);
-      notifyNewOtps(prisma, otps).catch((err) => console.error('[ws] notify error:', err.message));
+      notifyNewOtps(prisma, rows).catch((err) => console.error('[ws] notify error:', err.message));
     }
 
     if (otps.length > 0 || checkpointDue) {
@@ -124,13 +128,19 @@ async function runToEmailRecovery() {
 
     const accounts = await prisma.gmailAccount.findMany({
       where: { id: { in: pending.map(p => p.gmailAccountId) } },
-      select: { id: true, email: true, accessToken: true, refreshToken: true },
+      select: { id: true, userId: true, email: true, accessToken: true, refreshToken: true },
     });
 
     let total = 0;
     for (const account of accounts) {
       try {
-        total += await recoverToEmailForAccount(account);
+        const recovered = await recoverToEmailForAccount(account);
+        total += recovered.length;
+        const copies = await buildAliasCopies(account.userId, recovered);
+        if (copies.length > 0) {
+          await prisma.otp.createMany({ data: copies, skipDuplicates: true });
+          notifyNewOtps(prisma, copies).catch((err) => console.error('[ws] notify error:', err.message));
+        }
       } catch (err) {
         console.error(`[toEmail-recovery] Error on ${account.email}:`, err.message);
       }

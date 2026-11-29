@@ -268,6 +268,83 @@ router.post('/subuser/:subUserId/assign', authenticate, requireRole(['USER']), a
   }
 });
 
+// POST /api/auth/subuser/:subUserId/assign-emails
+// Body: { emails: "a@x.com\nb@y.com", days | date }. Each address is matched to
+// a connected mailbox; any other address becomes an alias that shows only the
+// OTPs sent to it. Assigning an address the sub-user already has renews it.
+const MAX_ASSIGN_EMAILS = 500;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+router.post('/subuser/:subUserId/assign-emails', authenticate, requireRole(['USER']), async (req, res) => {
+  try {
+    const { subUserId } = req.params;
+    const { emails, days, date } = req.body;
+    const hasExpiry = days !== undefined || date !== undefined;
+    const inputError = hasExpiry ? expiryInputError({ days, date }) : null;
+    if (inputError) return res.status(400).json({ error: inputError });
+
+    const list = [...new Set(String(emails || '').split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    if (list.length === 0) return res.status(400).json({ error: 'ใส่อีเมลอย่างน้อย 1 อีเมล' });
+    if (list.length > MAX_ASSIGN_EMAILS) return res.status(400).json({ error: `ใส่ได้ครั้งละไม่เกิน ${MAX_ASSIGN_EMAILS} อีเมล` });
+
+    const subUser = await prisma.user.findFirst({ where: { id: subUserId, parentId: req.userId } });
+    if (!subUser) return res.status(404).json({ error: 'Sub-user not found' });
+
+    const owned = await prisma.gmailAccount.findMany({
+      where: { userId: req.userId },
+      select: { id: true, email: true, isAdminManaged: true },
+    });
+    const accountByEmail = new Map(owned.map((a) => [a.email.toLowerCase(), a]));
+
+    const assigned = [];
+    const failed = [];
+    for (const email of list) {
+      try {
+        if (!EMAIL_RE.test(email)) throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+
+        let account = accountByEmail.get(email);
+        if (account?.isAdminManaged) throw new Error('อีเมลนี้จัดการโดยแอดมิน');
+        if (!account) {
+          account = await prisma.gmailAccount.create({
+            data: { email, provider: 'alias', accessToken: '', refreshToken: '', userId: req.userId },
+            select: { id: true, email: true, isAdminManaged: true },
+          });
+          accountByEmail.set(email, account);
+        }
+
+        const takenByOther = await prisma.subUserGmail.findFirst({
+          where: { gmailAccountId: account.id, subUserId: { not: subUserId }, subUser: { parentId: req.userId } },
+          select: { subUser: { select: { username: true } } },
+        });
+        if (takenByOther) throw new Error(`assign ให้ ${takenByOther.subUser.username} อยู่แล้ว`);
+
+        const current = await prisma.subUserGmail.findUnique({
+          where: { subUserId_gmailAccountId: { subUserId, gmailAccountId: account.id } },
+        });
+        if (current) {
+          if (hasExpiry) {
+            await prisma.subUserGmail.update({
+              where: { id: current.id },
+              data: { expiresAt: nextExpiry({ days, date }, current.expiresAt) },
+            });
+          }
+        } else {
+          await prisma.subUserGmail.create({
+            data: { subUserId, gmailAccountId: account.id, expiresAt: hasExpiry ? nextExpiry({ days, date }, null) : null },
+          });
+        }
+        assigned.push(email);
+      } catch (err) {
+        failed.push({ email, error: err.message });
+      }
+    }
+
+    res.json({ assigned, failed });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // DELETE /api/auth/subuser/:subUserId/assign/:gmailAccountId
 router.delete('/subuser/:subUserId/assign/:gmailAccountId', authenticate, requireRole(['USER']), async (req, res) => {
   try {

@@ -819,10 +819,9 @@ async function recoverToEmailForAccount(gmailAccount) {
       toEmail: null,
       receivedAt: { gt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
     },
-    select: { id: true, messageId: true },
   });
 
-  if (nullToEmailOtps.length === 0) return 0;
+  if (nullToEmailOtps.length === 0) return [];
 
   const auth = createOAuthClient();
   auth.setCredentials({
@@ -839,7 +838,7 @@ async function recoverToEmailForAccount(gmailAccount) {
   });
   const gmail = google.gmail({ version: 'v1', auth });
 
-  let recoveredCount = 0;
+  const recoveredRows = [];
   for (const record of nullToEmailOtps) {
     try {
       const detail = await gmail.users.messages.get({
@@ -862,7 +861,7 @@ async function recoverToEmailForAccount(gmailAccount) {
 
       if (recovered) {
         await prisma.otp.update({ where: { id: record.id }, data: { toEmail: recovered } });
-        recoveredCount++;
+        recoveredRows.push({ ...record, toEmail: recovered });
         console.log(`[toEmail-recovery] Recovered toEmail=${recovered} for msg ${record.messageId}`);
       }
     } catch (e) {
@@ -870,7 +869,7 @@ async function recoverToEmailForAccount(gmailAccount) {
     }
   }
 
-  return recoveredCount;
+  return recoveredRows;
 }
 
 module.exports = {

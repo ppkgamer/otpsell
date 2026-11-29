@@ -27,7 +27,8 @@ export default function GmailAccounts() {
   async function load() {
     try {
       const res = await api.get('/gmail/accounts')
-      setAccounts(res.data)
+      // Addresses given to sub-users are not mailboxes; they're managed on the Sub-users page.
+      setAccounts(res.data.filter(acc => acc.provider !== 'alias'))
     } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [])

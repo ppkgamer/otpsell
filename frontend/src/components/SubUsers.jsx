@@ -38,15 +38,8 @@ export default function SubUsers() {
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
   const [busy, setBusy] = useState({})
-  const [multiSel, setMultiSel] = useState({})
-
-  const toggleSel = (suId, gmailId) =>
-    setMultiSel(p => {
-      const cur = p[suId] || []
-      return { ...p, [suId]: cur.includes(gmailId) ? cur.filter(id => id !== gmailId) : [...cur, gmailId] }
-    })
-  const selAll   = (suId, list) => setMultiSel(p => ({ ...p, [suId]: list.map(g => g.id) }))
-  const clearSel = (suId)       => setMultiSel(p => ({ ...p, [suId]: [] }))
+  const [emailInput, setEmailInput] = useState({})
+  const [assignResult, setAssignResult] = useState({})
   const [search, setSearch] = useState('')
   const [gmailSearch, setGmailSearch] = useState('')
   const [dialog, setDialog] = useState(null)
@@ -120,22 +113,6 @@ export default function SubUsers() {
         su.code.toLowerCase().includes(q)
       )
     : subUsers
-
-  const getAvailable = su => {
-    // นับเฉพาะ non-admin-managed ที่ assign ให้ sub-user อื่นแล้ว
-    const assignedToOthers = new Set(
-      subUsers
-        .filter(other => other.id !== su.id)
-        .flatMap(other => other.assignedGmails
-          .filter(a => !a.gmailAccount.isAdminManaged)
-          .map(a => a.gmailAccount.id))
-    )
-    // Gmail ที่ assign ให้ sub-user นี้แล้ว (เฉพาะ visible)
-    const myIds = new Set(su.assignedGmails
-      .filter(a => !a.gmailAccount.isAdminManaged)
-      .map(a => a.gmailAccount.id))
-    return gmailAccounts.filter(g => !assignedToOthers.has(g.id) && !myIds.has(g.id))
-  }
 
   return (
     <div>
@@ -215,6 +192,9 @@ export default function SubUsers() {
                         <span className="text-sm text-slate-100 font-mono truncate">{g.email}</span>
                         {g.provider === 'hotmail' && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/25 font-semibold flex-shrink-0">Hotmail</span>
+                        )}
+                        {g.provider === 'alias' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-500/15 text-slate-400 border border-slate-500/25 font-semibold flex-shrink-0">{lang === 'th' ? 'ที่อยู่' : 'Address'}</span>
                         )}
                       </div>
                       {assignedSu ? (
@@ -301,7 +281,6 @@ export default function SubUsers() {
       ) : (
         <div className="space-y-4">
           {filtered.map(su => {
-            const available = getAvailable(su)
             // ซ่อน admin-managed emails จาก user
             const visibleAssigned = su.assignedGmails.filter(a => !a.gmailAccount.isAdminManaged)
             return (
@@ -432,89 +411,58 @@ export default function SubUsers() {
 
                 <BulkRenew subUser={su} confirm={setDialog} onSaved={load} />
 
-                {/* Add Gmail — multi-select */}
-                {gmailAccounts.length === 0 ? (
-                  <div className="text-xs text-orange-400 bg-orange-500/10 border border-orange-500/20 rounded-xl px-3 py-2">
-                    {t('sub_gmail_no_gmail')}
-                  </div>
-                ) : available.length > 0 ? (
-                  <div className="space-y-2">
-                    {/* Header row */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-slate-500 font-medium">
-                        {lang === 'th' ? 'เพิ่ม Gmail' : 'Add Gmail'}
-                        {(multiSel[su.id]?.length > 0) && (
-                          <span className="ml-1.5 text-purple-400 font-semibold">· {multiSel[su.id].length} {lang === 'th' ? 'เลือก' : 'selected'}</span>
-                        )}
-                      </span>
-                      <div className="flex gap-2.5">
-                        <button onClick={() => selAll(su.id, available)}
-                          className="text-xs text-purple-400 hover:text-purple-300 transition-colors">
-                          {t('sub_select_all')}
-                        </button>
-                        {(multiSel[su.id]?.length > 0) && (
-                          <button onClick={() => clearSel(su.id)}
-                            className="text-xs text-slate-500 hover:text-slate-400 transition-colors">
-                            {t('sub_clear_sel')}
-                          </button>
-                        )}
-                      </div>
+                {/* Assign by email — paste addresses + days */}
+                <div className="space-y-2">
+                  <span className="text-xs text-slate-500 font-medium">
+                    {lang === 'th' ? 'เพิ่มอีเมลให้ sub-user นี้ (บรรทัดละ 1 อีเมล)' : 'Give this sub-user emails (one per line)'}
+                  </span>
+                  <textarea
+                    value={emailInput[su.id] || ''}
+                    onChange={e => setEmailInput(p => ({ ...p, [su.id]: e.target.value }))}
+                    rows={4}
+                    placeholder={'ab.c@gmail.com\nabc@outlookfr.com'}
+                    spellCheck={false}
+                    className="input-dark w-full font-mono text-xs"
+                  />
+                  {emailInput[su.id]?.trim() && (
+                    <AssignExpiryFields onChange={value => setAssignExpiry(p => ({ ...p, [su.id]: value }))} />
+                  )}
+                  {assignResult[su.id] && (
+                    <div className="text-xs space-y-1">
+                      {assignResult[su.id].error && <p className="text-red-400">{assignResult[su.id].error}</p>}
+                      {assignResult[su.id].assigned?.length > 0 && (
+                        <p className="text-emerald-400">
+                          {lang === 'th' ? `เพิ่มสำเร็จ ${assignResult[su.id].assigned.length} อีเมล` : `Assigned ${assignResult[su.id].assigned.length} email(s)`}
+                        </p>
+                      )}
+                      {assignResult[su.id].failed?.map(f => (
+                        <p key={f.email} className="text-red-400 font-mono break-all">✕ {f.email} — {f.error}</p>
+                      ))}
                     </div>
-
-                    {/* Checkbox list */}
-                    <div className="space-y-1.5">
-                      {available.map(g => {
-                        const isSel = (multiSel[su.id] || []).includes(g.id)
-                        return (
-                          <label key={g.id}
-                            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border cursor-pointer select-none transition-all active:scale-[0.98] ${
-                              isSel ? 'bg-purple-500/10 border-purple-500/30' : 'border-app hover:border-slate-600'
-                            }`}>
-                            {/* Custom checkbox */}
-                            <div className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all ${
-                              isSel ? 'bg-purple-500 border-purple-500' : 'border-slate-600'
-                            }`}>
-                              {isSel && <span className="text-white text-[9px] font-black leading-none">✓</span>}
-                            </div>
-                            <input type="checkbox" checked={isSel}
-                              onChange={() => toggleSel(su.id, g.id)}
-                              className="sr-only" />
-                            <span className="text-sm text-slate-300 font-mono truncate">{g.email}</span>
-                          </label>
-                        )
-                      })}
-                    </div>
-
-                    {multiSel[su.id]?.length > 0 && (
-                      <AssignExpiryFields onChange={value => setAssignExpiry(p => ({ ...p, [su.id]: value }))} />
-                    )}
-
-                    {/* Assign button */}
-                    <button
-                      onClick={() => op(`a-${su.id}`, async () => {
-                        const selected = multiSel[su.id] || []
-                        if (!selected.length) return
-                        for (const gmailId of selected) {
-                          await api.post(`/auth/subuser/${su.id}/assign`, { gmailAccountId: gmailId, ...assignExpiry[su.id]?.body })
-                        }
-                        clearSel(su.id)
-                      })}
-                      disabled={busy[`a-${su.id}`] || !(multiSel[su.id]?.length) || assignExpiry[su.id]?.invalid}
-                      className="btn-primary w-full py-2.5 text-sm disabled:opacity-40 transition-all">
-                      {busy[`a-${su.id}`]
-                        ? <span className="flex items-center justify-center gap-2">
-                            <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                            {lang === 'th' ? 'กำลัง assign...' : 'Assigning...'}
-                          </span>
-                        : multiSel[su.id]?.length
-                          ? t('sub_assign_n').replace('{n}', multiSel[su.id].length)
-                          : t('sub_select_first')
+                  )}
+                  <button
+                    onClick={() => op(`a-${su.id}`, async () => {
+                      try {
+                        const res = await api.post(`/auth/subuser/${su.id}/assign-emails`, {
+                          emails: emailInput[su.id], ...assignExpiry[su.id]?.body,
+                        })
+                        setAssignResult(p => ({ ...p, [su.id]: res.data }))
+                        const failedSet = new Set(res.data.failed.map(f => f.email))
+                        setEmailInput(p => ({ ...p, [su.id]: [...failedSet].join('\n') }))
+                      } catch (err) {
+                        setAssignResult(p => ({ ...p, [su.id]: { error: err.response?.data?.error || t('error_occurred') } }))
                       }
-                    </button>
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-600 italic">{t('sub_gmail_full')}</div>
-                )}
+                    })}
+                    disabled={busy[`a-${su.id}`] || !emailInput[su.id]?.trim() || assignExpiry[su.id]?.invalid}
+                    className="btn-primary w-full py-2.5 text-sm disabled:opacity-40 transition-all">
+                    {busy[`a-${su.id}`]
+                      ? <span className="flex items-center justify-center gap-2">
+                          <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                          {lang === 'th' ? 'กำลัง assign...' : 'Assigning...'}
+                        </span>
+                      : (lang === 'th' ? 'Assign' : 'Assign')}
+                  </button>
+                </div>
               </div>
             )
           })}
