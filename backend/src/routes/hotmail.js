@@ -30,7 +30,10 @@ router.get('/connect', authenticate, requireRole(['USER', 'ADMIN']), async (req,
           return res.status(403).json({ error: `Plan ${user.plan} เพิ่มบัญชีได้สูงสุด ${limit} บัญชี` });
       }
     }
-    const url = getAuthUrl(req.userId);
+    const loginHint = typeof req.query.loginHint === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(req.query.loginHint)
+      ? req.query.loginHint
+      : undefined;
+    const url = getAuthUrl(req.userId, loginHint);
     res.json({ url });
   } catch (err) {
     res.status(500).json({ error: err.message });

@@ -3,8 +3,11 @@ import api from '../lib/api'
 import { useLang } from '../context/LangContext'
 import ConfirmDialog from './ConfirmDialog'
 import { ListRowSkeleton } from './Skeleton'
+import HotmailQueue from './HotmailQueue'
+import { loadQueue } from '../lib/hotmailQueue'
 
-export default function GmailAccounts() {
+export default function GmailAccounts({ resumeQueue = false }) {
+  const [queueOpen, setQueueOpen] = useState(resumeQueue)
   const [accounts, setAccounts] = useState([])
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
@@ -18,6 +21,8 @@ export default function GmailAccounts() {
   const [search, setSearch] = useState('')
   const { t, lang } = useLang()
   const locale = lang === 'en' ? 'en-US' : 'th-TH'
+  // Re-read on every render so the banner updates after the queue modal closes.
+  const pendingQueueCount = (loadQueue()?.items || []).filter(i => i.status === 'pending' || i.status === 'active').length
 
   const query = search.trim().toLowerCase()
   const filteredAccounts = query
@@ -120,8 +125,28 @@ export default function GmailAccounts() {
             className="px-4 py-2.5 text-sm flex items-center justify-center gap-2 w-full sm:w-auto rounded-xl border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 transition-all font-medium">
             {lang === 'th' ? '+ เพิ่ม InstAddr' : '+ Add InstAddr'}
           </button>
+          <button onClick={() => setQueueOpen(true)}
+            className="px-4 py-2.5 text-sm flex items-center justify-center gap-2 w-full sm:w-auto rounded-xl border border-blue-500/40 text-blue-400 hover:bg-blue-500/10 transition-all font-medium">
+            {lang === 'th' ? '+ เชื่อม Hotmail ต่อเนื่อง' : '+ Connect many Hotmails'}
+          </button>
         </div>
       </div>
+
+      {!queueOpen && pendingQueueCount > 0 && (
+        <button onClick={() => setQueueOpen(true)}
+          className="w-full mb-4 text-left text-sm px-4 py-3 rounded-xl border border-blue-500/30 bg-blue-500/5 text-blue-300 hover:bg-blue-500/10">
+          {lang === 'th'
+            ? `▶ ทำต่อ: ยังเหลือ Hotmail ที่ต้องเชื่อมอีก ${pendingQueueCount} บัญชี`
+            : `▶ Continue: ${pendingQueueCount} Hotmail(s) left to connect`}
+        </button>
+      )}
+
+      {queueOpen && (
+        <HotmailQueue
+          connectedEmails={new Set(accounts.map(a => a.email.toLowerCase()))}
+          onClose={() => setQueueOpen(false)}
+        />
+      )}
 
       {pop3Open && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={closePop3}>

@@ -8,6 +8,7 @@ import AdminPanel from '../components/AdminPanel'
 import { SubUserExpiryNotice } from '../components/AccountExpiry'
 import api from '../lib/api'
 import { useLang } from '../context/LangContext'
+import { loadQueue, recordQueueResult } from '../lib/hotmailQueue'
 
 export default function Dashboard() {
   const navigate = useNavigate()
@@ -15,6 +16,7 @@ export default function Dashboard() {
   const [user, setUser] = useState(null)
   const [activeTab, setActiveTab] = useState('otps')
   const [toast, setToast] = useState(null)
+  const [resumeQueue, setResumeQueue] = useState(false)
   const { t } = useLang()
 
   function showToast(type, message) {
@@ -34,6 +36,20 @@ export default function Dashboard() {
 
     const gmailStatus   = searchParams.get('gmail')
     const hotmailStatus = searchParams.get('hotmail')
+
+    // Returning from a sign-in started by the bulk Hotmail queue: record the
+    // result and reopen the queue on the next account.
+    const queueActive = (hotmailStatus === 'connected' || hotmailStatus === 'error')
+      && loadQueue()?.items.some(i => i.status === 'active')
+    if (queueActive) {
+      recordQueueResult({
+        ok: hotmailStatus === 'connected',
+        email: searchParams.get('email') || '',
+        reason: searchParams.get('reason') || '',
+      })
+      setResumeQueue(true)
+      setActiveTab('gmail')
+    }
     if (gmailStatus === 'connected') {
       const email = searchParams.get('email')
       showToast('success', t('toast_gmail_connected').replace('{email}', decodeURIComponent(email)))
@@ -50,6 +66,7 @@ export default function Dashboard() {
     } else if (hotmailStatus === 'error') {
       const reason = searchParams.get('reason')
       showToast('error', reason ? `Hotmail error: ${decodeURIComponent(reason)}` : t('toast_gmail_error'))
+      if (queueActive) setActiveTab('gmail')
       setSearchParams({})
     }
   }, [])
@@ -73,7 +90,7 @@ export default function Dashboard() {
       <main className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 relative">
         {activeTab === 'otps' && user.role === 'SUBUSER' && <SubUserExpiryNotice />}
         {activeTab === 'otps' && <OTPGrid />}
-        {activeTab === 'gmail' && user.role !== 'SUBUSER' && <GmailAccounts />}
+        {activeTab === 'gmail' && user.role !== 'SUBUSER' && <GmailAccounts resumeQueue={resumeQueue} />}
         {activeTab === 'subusers' && user.role === 'USER' && <SubUsers />}
         {activeTab === 'admin' && user.role === 'ADMIN' && <AdminPanel />}
       </main>

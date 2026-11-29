@@ -15,7 +15,10 @@ const MS_AUTH_BASE   = 'https://login.microsoftonline.com/common/oauth2/v2.0';
 const GRAPH_BASE     = 'https://graph.microsoft.com/v1.0';
 const SCOPES         = 'https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/User.Read offline_access';
 
-function getAuthUrl(userId) {
+// loginHint pre-fills the Microsoft sign-in with that address. It also forces
+// a fresh sign-in, so the browser's last Microsoft session isn't reused when
+// connecting many accounts one after another.
+function getAuthUrl(userId, loginHint) {
   // ใช้ encodeURIComponent แทน URLSearchParams เพื่อกัน space → %20 (ไม่ใช่ +)
   const q = [
     `client_id=${process.env.MS_CLIENT_ID}`,
@@ -23,6 +26,7 @@ function getAuthUrl(userId) {
     `redirect_uri=${encodeURIComponent(process.env.MS_REDIRECT_URI)}`,
     `scope=${encodeURIComponent(SCOPES)}`,
     `state=${encodeURIComponent(userId)}`,
+    ...(loginHint ? [`login_hint=${encodeURIComponent(loginHint)}`, 'prompt=login'] : []),
   ].join('&');
   return `${MS_AUTH_BASE}/authorize?${q}`;
 }
