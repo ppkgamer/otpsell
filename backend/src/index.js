@@ -11,6 +11,7 @@ const cors = require('cors');
 const authRoutes = require('./routes/auth');
 const gmailRoutes = require('./routes/gmail');
 const hotmailRoutes = require('./routes/hotmail');
+const pop3Routes = require('./routes/pop3');
 const otpRoutes = require('./routes/otp');
 const adminRoutes = require('./routes/admin');
 const { startPollingJob } = require('./jobs/pollEmails');
@@ -33,6 +34,7 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/gmail', gmailRoutes);
 app.use('/api/hotmail', hotmailRoutes);
+app.use('/api/pop3', pop3Routes);
 app.use('/api/otp', otpRoutes);
 app.use('/api/admin', adminRoutes);
 

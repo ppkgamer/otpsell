@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const { pollGmailAccount, recoverToEmailForAccount } = require('../services/gmail.service');
 const { pollHotmailAccount } = require('../services/hotmail.service');
+const { pollPop3Account } = require('../services/pop3.service');
 const prisma = require('../lib/prisma');
 const { notifyNewOtps } = require('../lib/wsHub');
 
@@ -39,6 +40,7 @@ async function getAccounts() {
       lastPolledAt: previous?.lastPolledAt ?? account.lastPolledAt,
       lastCheckpointAt: previous?.lastCheckpointAt ?? account.lastPolledAt,
       seenMessages: previous?.seenMessages,
+      popSeen: previous?.popSeen,
     };
   });
   cacheExpiry = Date.now() + CACHE_TTL_MS;
@@ -51,7 +53,9 @@ function invalidateAccountsCache() {
 
 async function pollAccount(account) {
   try {
-    const pollFn = account.provider === 'hotmail' ? pollHotmailAccount : pollGmailAccount;
+    const pollFn = account.provider === 'hotmail' ? pollHotmailAccount
+      : account.provider === 'pop3' ? pollPop3Account
+      : pollGmailAccount;
     const otps = await pollFn(account, { persistLastPolledAt: false });
     const checkpointDue = !account.lastCheckpointAt
       || account.lastPolledAt.getTime() - account.lastCheckpointAt.getTime() >= LAST_POLLED_CHECKPOINT_MS;

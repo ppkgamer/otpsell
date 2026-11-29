@@ -61,7 +61,7 @@ function CustomerRow({ row, monthLabel, open, onToggle }) {
               {row.accounts.map(account => (
                 <li key={account.id} className="flex items-center gap-2 flex-wrap text-xs">
                   <span className="font-mono text-slate-300 break-all">{account.email}</span>
-                  <span className="text-slate-500">{account.provider === 'hotmail' ? 'Hotmail' : 'Gmail'}</span>
+                  <span className="text-slate-500">{account.provider === 'hotmail' ? 'Hotmail' : account.provider === 'pop3' ? 'InstAddr' : 'Gmail'}</span>
                   {account.isAdminManaged && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-orange-500/15 text-orange-400 border border-orange-500/25 font-semibold">
                       {th ? 'แอดมินเพิ่มให้' : 'By admin'}

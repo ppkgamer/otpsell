@@ -9,6 +9,10 @@ export default function GmailAccounts() {
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [connectingHotmail, setConnectingHotmail] = useState(false)
+  const [pop3Open, setPop3Open] = useState(false)
+  const [pop3Text, setPop3Text] = useState('')
+  const [pop3Saving, setPop3Saving] = useState(false)
+  const [pop3Result, setPop3Result] = useState(null)
   const [actionId, setActionId] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [search, setSearch] = useState('')
@@ -50,6 +54,28 @@ export default function GmailAccounts() {
     }
   }
 
+  async function addPop3() {
+    setPop3Saving(true)
+    setPop3Result(null)
+    try {
+      const res = await api.post('/pop3/accounts', { text: pop3Text })
+      setPop3Result(res.data)
+      // Keep only the lines that failed so they can be fixed and retried.
+      const failedEmails = new Set(res.data.failed.map(f => f.email.toLowerCase()))
+      setPop3Text(pop3Text.split('\n').filter(line => failedEmails.has(line.trim().split(/[:|\s]/)[0].toLowerCase())).join('\n'))
+      if (res.data.added.length > 0) await load()
+    } catch (err) {
+      setPop3Result({ error: err.response?.data?.error || t('error_occurred') })
+    } finally {
+      setPop3Saving(false)
+    }
+  }
+
+  function closePop3() {
+    setPop3Open(false)
+    setPop3Result(null)
+  }
+
   function deleteAccount(id, email) {
     setDialog({
       icon: '🗑️',
@@ -89,8 +115,56 @@ export default function GmailAccounts() {
               ? <><span className="w-3.5 h-3.5 border-2 border-blue-400/30 border-t-blue-400 rounded-full animate-spin" />{t('gmail_connecting')}</>
               : t('gmail_connect_hotmail')}
           </button>
+          <button onClick={() => setPop3Open(true)}
+            className="px-4 py-2.5 text-sm flex items-center justify-center gap-2 w-full sm:w-auto rounded-xl border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 transition-all font-medium">
+            {lang === 'th' ? '+ เพิ่ม InstAddr' : '+ Add InstAddr'}
+          </button>
         </div>
       </div>
+
+      {pop3Open && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={closePop3}>
+          <div className="card-dark w-full max-w-lg p-5" onClick={e => e.stopPropagation()}>
+            <h3 className="font-bold text-white mb-1">{lang === 'th' ? 'เพิ่มอีเมล InstAddr' : 'Add InstAddr mailboxes'}</h3>
+            <p className="text-xs text-slate-500 mb-3">
+              {lang === 'th'
+                ? 'วางบรรทัดละ 1 บัญชี รูปแบบ email:password (รหัสจากหน้า POP/IMAP ในแอป InstAddr)'
+                : 'One per line as email:password (the password from the POP/IMAP screen in the InstAddr app)'}
+            </p>
+            <textarea
+              value={pop3Text}
+              onChange={e => setPop3Text(e.target.value)}
+              rows={8}
+              placeholder={'name1@adadad.uk:password1\nname2@mbox.re:password2'}
+              className="input-dark w-full font-mono text-xs"
+              spellCheck={false}
+            />
+            {pop3Result && (
+              <div className="mt-3 text-xs space-y-1 max-h-40 overflow-y-auto">
+                {pop3Result.error && <p className="text-red-400">{pop3Result.error}</p>}
+                {pop3Result.added?.length > 0 && (
+                  <p className="text-emerald-400">
+                    {lang === 'th' ? `เพิ่มสำเร็จ ${pop3Result.added.length} บัญชี` : `Added ${pop3Result.added.length} mailbox(es)`}
+                  </p>
+                )}
+                {pop3Result.failed?.map(f => (
+                  <p key={f.email} className="text-red-400 font-mono break-all">✕ {f.email} — {f.error}</p>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2 justify-end mt-4">
+              <button onClick={closePop3} className="px-4 py-2 text-sm rounded-xl border border-slate-600 text-slate-300 hover:bg-slate-700/40">
+                {lang === 'th' ? 'ปิด' : 'Close'}
+              </button>
+              <button onClick={addPop3} disabled={pop3Saving || !pop3Text.trim()}
+                className="btn-primary px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-50">
+                {pop3Saving && <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
+                {pop3Saving ? (lang === 'th' ? 'กำลังตรวจสอบ...' : 'Checking...') : (lang === 'th' ? 'เพิ่ม' : 'Add')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {!loading && accounts.length > 0 && (
         <div className="mb-4">
@@ -148,6 +222,9 @@ export default function GmailAccounts() {
                   <div className="font-medium text-sm text-slate-100 truncate font-mono">{acc.email}</div>
                   {acc.provider === 'hotmail' && (
                     <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/25 font-semibold">Hotmail</span>
+                  )}
+                  {acc.provider === 'pop3' && (
+                    <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/25 font-semibold">InstAddr</span>
                   )}
                 </div>
                 <div className="text-xs text-slate-600 mt-0.5">
