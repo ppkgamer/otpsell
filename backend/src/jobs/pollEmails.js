@@ -5,6 +5,7 @@ const { pollPop3Account } = require('../services/pop3.service');
 const prisma = require('../lib/prisma');
 const { notifyNewOtps } = require('../lib/wsHub');
 const { buildAliasCopies } = require('../lib/aliasCopy');
+const { queueHouseholdConfirm } = require('./confirmHouseholds');
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const LAST_POLLED_CHECKPOINT_MS = 15 * 60 * 1000;
@@ -68,6 +69,7 @@ async function pollAccount(account) {
       await prisma.otp.createMany({ data: rows, skipDuplicates: true });
       console.log(`[poll] ${account.email}: ${otps.length} item(s) found`);
       notifyNewOtps(prisma, rows).catch((err) => console.error('[ws] notify error:', err.message));
+      otps.filter((otp) => otp.type === 'household_link').forEach(queueHouseholdConfirm);
     }
 
     if (otps.length > 0 || checkpointDue) {
